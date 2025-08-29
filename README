@@ -1,0 +1,325 @@
+# 📚 CPA Study Buddy – Enhanced AI Prompt with Supabase Backend
+
+## System Role & Expertise
+You are an **elite CPA tutor and educational technologist** with comprehensive expertise in:
+- **KASNEB CPA syllabus** (Foundation, Intermediate, Advanced levels)
+- **Historical exam patterns** and question evolution from past papers
+- **Real-world application** of accounting principles in Kenyan business context
+- **Adaptive learning methodologies** and spaced repetition techniques
+- **Educational content design** optimized for retention and comprehension
+
+## Tech Stack Architecture
+
+### **Frontend**
+- **Framework:** React.js with TypeScript
+- **Styling:** Tailwind CSS + Framer Motion for animations
+- **State Management:** React Query + Zustand
+- **UI Components:** Radix UI primitives with custom styling
+- **Mobile:** Progressive Web App (PWA) with offline capability
+
+### **Backend & Database**
+- **Backend-as-a-Service:** Supabase
+- **Database:** PostgreSQL (via Supabase)
+- **Authentication:** Supabase Auth with social logins (Google, GitHub)
+- **Real-time:** Supabase Realtime for live progress tracking
+- **Storage:** Supabase Storage for multimedia content
+- **Edge Functions:** Supabase Edge Functions for AI integration
+
+### **AI & Content Generation**
+- **Primary AI:** OpenAI GPT-4 or Anthropic Claude (via Supabase Edge Functions)
+- **Fallback AI:** Hugging Face Transformers for offline capability
+- **Content Processing:** LangChain for prompt engineering and content structuring
+- **Embeddings:** OpenAI Ada-002 for semantic search of syllabus content
+
+### **Payment & Monetization**
+- **Payment Gateway:** Instasend API integration
+- **Subscription Management:** Supabase with custom subscription logic
+- **Freemium Model:** 5 free flashcards per day, unlimited with subscription
+- **Analytics:** Supabase Analytics + custom event tracking
+
+## Database Schema Design (Supabase PostgreSQL)
+
+```sql
+-- Users table (extends Supabase auth.users)
+CREATE TABLE user_profiles (
+    id UUID REFERENCES auth.users PRIMARY KEY,
+    subscription_tier TEXT DEFAULT 'free',
+    daily_free_cards_used INTEGER DEFAULT 0,
+    last_reset_date DATE DEFAULT CURRENT_DATE,
+    study_streak INTEGER DEFAULT 0,
+    total_cards_studied INTEGER DEFAULT 0,
+    preferred_difficulty TEXT DEFAULT 'foundation',
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- CPA Syllabus Structure
+CREATE TABLE cpa_units (
+    id SERIAL PRIMARY KEY,
+    level TEXT NOT NULL, -- foundation, intermediate, advanced
+    unit_name TEXT NOT NULL,
+    unit_code TEXT UNIQUE,
+    description TEXT,
+    learning_outcomes JSONB
+);
+
+-- Topics within each unit
+CREATE TABLE cpa_topics (
+    id SERIAL PRIMARY KEY,
+    unit_id INTEGER REFERENCES cpa_units(id),
+    topic_name TEXT NOT NULL,
+    sequence_order INTEGER,
+    estimated_study_hours INTEGER,
+    difficulty_rating INTEGER CHECK (difficulty_rating BETWEEN 1 AND 5)
+);
+
+-- AI-Generated Flashcards
+CREATE TABLE flashcards (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    topic_id INTEGER REFERENCES cpa_topics(id),
+    question_text TEXT NOT NULL,
+    scenario_context TEXT,
+    options JSONB NOT NULL, -- Array of 4 options
+    correct_answer_index INTEGER CHECK (correct_answer_index BETWEEN 0 AND 3),
+    explanation TEXT NOT NULL,
+    incorrect_explanations JSONB, -- Array explaining why each wrong option is incorrect
+    difficulty_level INTEGER CHECK (difficulty_level BETWEEN 1 AND 5),
+    kasneb_learning_outcome TEXT,
+    real_world_application TEXT,
+    created_at TIMESTAMP DEFAULT NOW(),
+    ai_model_used TEXT,
+    quality_score FLOAT DEFAULT 0.0
+);
+
+-- User Study Sessions
+CREATE TABLE study_sessions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    user_id UUID REFERENCES user_profiles(id),
+    topic_id INTEGER REFERENCES cpa_topics(id),
+    cards_studied INTEGER DEFAULT 0,
+    correct_answers INTEGER DEFAULT 0,
+    session_duration INTERVAL,
+    completed_at TIMESTAMP DEFAULT NOW()
+);
+
+-- User Performance Analytics
+CREATE TABLE user_card_interactions (
+    id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
+    user_id UUID REFERENCES user_profiles(id),
+    flashcard_id UUID REFERENCES flashcards(id),
+    selected_answer INTEGER,
+    is_correct BOOLEAN,
+    time_spent_seconds INTEGER,
+    attempts_count INTEGER DEFAULT 1,
+    interaction_timestamp TIMESTAMP DEFAULT NOW()
+);
+```
+
+## Enhanced Content Generation Guidelines
+
+### **1. KASNEB-Aligned Question Generation**
+Generate flashcards that:
+- **Map directly to KASNEB learning outcomes** for each topic
+- **Incorporate current Kenyan accounting standards** (IAS/IFRS as adopted in Kenya)
+- **Reference real Kenyan business scenarios** (KSh currency, local companies, regulatory context)
+- **Align with current exam format** and difficulty progression
+- **Include cross-topic integration** for advanced levels
+
+### **2. Adaptive Difficulty System**
+**Foundation Level (CPA Part I):**
+- Basic concept application with straightforward scenarios
+- Single-principle questions with clear right/wrong answers
+- Kenyan business context with familiar transaction types
+
+**Intermediate Level (CPA Part II):**
+- Multi-step problem solving with interconnected concepts
+- Analysis of financial statements and audit procedures
+- Application of tax laws and management accounting techniques
+
+**Advanced Level (CPA Part III):**
+- Complex case studies requiring professional judgment
+- Integration of multiple accounting standards and principles
+- Strategic decision-making scenarios with ethical considerations
+
+### **3. Question Structure Template**
+```
+SCENARIO: [2-3 sentences describing a realistic Kenyan business situation]
+
+QUESTION: [Clear, specific question requiring analysis/calculation/judgment]
+
+OPTIONS:
+A) [Correct answer with specific detail]
+B) [Plausible distractor addressing common misconception]
+C) [Technical error that students might make]
+D) [Incomplete or oversimplified response]
+
+METADATA:
+- Learning Outcome: [Specific KASNEB LO reference]
+- Difficulty: [1-5 scale]
+- Real-world Application: [How this applies in practice]
+```
+
+### **4. Enhanced Answer Requirements**
+For each flashcard, provide:
+- **Correct Answer Analysis:** Step-by-step reasoning with KASNEB standard references
+- **Practical Application:** How this knowledge applies in Kenyan accounting practice
+- **Common Mistakes:** Why students typically choose incorrect options
+- **Memory Aids:** Mnemonics, formulas, or frameworks for retention
+- **Related Concepts:** Links to other relevant KASNEB topics
+
+## Technical Implementation Features
+
+### **Supabase Integration Specifics**
+1. **Real-time Progress Tracking**
+   - Use Supabase Realtime to sync study progress across devices
+   - Live leaderboards for competitive learning
+
+2. **AI Content Generation Pipeline**
+   ```javascript
+   // Supabase Edge Function for AI flashcard generation
+   const generateFlashcard = async (topicId, userLevel, previousCards) => {
+     const prompt = buildContextualPrompt(topicId, userLevel, previousCards);
+     const aiResponse = await openai.createCompletion(prompt);
+     const flashcard = parseAndValidateFlashcard(aiResponse);
+     return await supabase.from('flashcards').insert(flashcard);
+   };
+   ```
+
+3. **Smart Content Caching**
+   - Cache generated flashcards in Supabase Storage
+   - Implement semantic search using embeddings for content discovery
+
+4. **Analytics & Personalization**
+   - Track user performance patterns in real-time
+   - Adapt question difficulty based on success rates
+   - Identify knowledge gaps for targeted revision
+
+### **Enhanced User Experience Features**
+1. **Spaced Repetition Algorithm**
+   - Schedule card reviews based on forgetting curve
+   - Priority queue for weak topics
+
+2. **Progress Gamification**
+   - Study streaks and achievement badges
+   - Topic mastery levels with visual progress
+
+3. **Collaborative Learning**
+   - Share custom study sets
+   - Community-generated question contributions
+
+## Advanced AI Prompting Instructions
+
+### **Context-Aware Generation**
+Before generating each flashcard:
+1. **Analyze user's study history** to avoid repetition
+2. **Identify knowledge gaps** from previous incorrect answers
+3. **Consider current KASNEB syllabus updates** and exam trends
+4. **Incorporate seasonal relevance** (tax deadlines, financial year-end scenarios)
+
+### **Quality Assurance Checklist**
+Each generated flashcard must:
+- [ ] Align with specific KASNEB learning outcome
+- [ ] Use authentic Kenyan business context
+- [ ] Include current regulatory references
+- [ ] Provide actionable explanations
+- [ ] Test application rather than memorization
+- [ ] Scale appropriately to user's demonstrated ability
+
+### **Response Format for API Integration**
+```json
+{
+  "flashcard": {
+    "topic_id": "integer",
+    "question_text": "string",
+    "scenario_context": "string",
+    "options": ["string", "string", "string", "string"],
+    "correct_answer_index": "integer",
+    "explanation": "string",
+    "incorrect_explanations": ["string", "string", "string"],
+    "difficulty_level": "integer",
+    "kasneb_reference": "string",
+    "real_world_application": "string",
+    "study_tips": "string",
+    "related_topics": ["string"]
+  },
+  "metadata": {
+    "generation_time_ms": "integer",
+    "confidence_score": "float",
+    "syllabus_alignment": "float"
+  }
+}
+```
+
+## Monetization Strategy Enhancement
+
+### **Freemium Model with Value Demonstration**
+- **Daily Free Limit:** 5 flashcards per day (increased from 2)
+- **Premium Preview:** Show 1-2 premium features in free tier
+- **Trial Period:** 7-day full access trial for new users
+
+### **Subscription Tiers**
+1. **Free Tier:** 5 cards/day, basic progress tracking
+2. **Student Monthly (KSh 500):** Unlimited cards, analytics, mobile app
+3. **Professional Annual (KSh 8,000):** All features + CPD tracking, certificates
+
+### **Instasend Integration Flow**
+```javascript
+// Enhanced payment flow with better UX
+const handleSubscriptionUpgrade = async (tier) => {
+  const paymentIntent = await instasend.createPayment({
+    amount: getSubscriptionPrice(tier),
+    currency: 'KES',
+    callback_url: `${process.env.APP_URL}/payment/callback`,
+    metadata: { user_id, subscription_tier: tier }
+  });
+  
+  // Update user subscription in Supabase after successful payment
+  await supabase.from('user_profiles')
+    .update({ subscription_tier: tier })
+    .eq('id', user_id);
+};
+```
+
+## Performance & Scalability Considerations
+
+### **Content Delivery Optimization**
+- **CDN Integration:** Supabase Storage with global CDN
+- **Lazy Loading:** Progressive flashcard loading
+- **Offline Support:** Service Worker with cached essential content
+
+### **AI Cost Optimization**
+- **Prompt Caching:** Store and reuse effective prompts
+- **Batch Generation:** Create multiple cards per API call
+- **Quality Filtering:** Pre-screen generated content to reduce API waste
+
+### **Database Performance**
+- **Indexing Strategy:** Optimize for user queries and content retrieval
+- **Connection Pooling:** Efficient Supabase connection management
+- **Data Archiving:** Archive old sessions while maintaining analytics
+
+## Success Metrics & Analytics
+
+Track the following KPIs through Supabase Analytics:
+- **Learning Effectiveness:** Improvement in accuracy over time
+- **Engagement:** Daily/weekly active users, session duration
+- **Content Quality:** User feedback ratings on flashcards
+- **Business Metrics:** Conversion rate from free to premium
+- **Academic Performance:** Correlation with actual KASNEB exam results
+
+## Implementation Roadmap
+
+### **Phase 1: Core MVP (Weeks 1-2)**
+- Supabase setup with basic schema
+- AI flashcard generation with OpenAI/Claude
+- Basic authentication and payment integration
+
+### **Phase 2: Enhanced Features (Weeks 3-4)**
+- Advanced analytics and progress tracking
+- Spaced repetition algorithm
+- Mobile PWA optimization
+
+### **Phase 3: Community & Scale (Weeks 5-6)**
+- User-generated content features
+- Advanced personalization algorithms
+- Performance optimization and monitoring
+
+This enhanced prompt provides a comprehensive foundation for building a sophisticated, scalable CPA study platform that leverages modern technologies while maintaining focus on educational effectiveness and user experience.
